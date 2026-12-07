@@ -1,0 +1,72 @@
+# Pinned model configurations for RepoSage
+roles:
+  generator:
+    primary:
+      provider: "openrouter"
+      model_id: "meta-llama/llama-3.3-70b-instruct:free"
+      temperature: 0.0
+      max_tokens: 1024
+      timeout_seconds: 30
+    fallback:
+      provider: "openrouter"
+      model_id: "qwen/qwen-2.5-72b-instruct:free"
+      temperature: 0.0
+      max_tokens: 1024
+      timeout_seconds: 30
+    tertiary:
+      provider: "nvidia"
+      model_id: "meta/llama-3.1-70b-instruct"
+      temperature: 0.0
+      max_tokens: 1024
+      timeout_seconds: 30
+
+  judge:
+    # Must differ from generator model family to eliminate self-preference bias (ADR-008)
+    primary:
+      provider: "openrouter"
+      model_id: "mistralai/mistral-7b-instruct:free"
+      temperature: 0.0
+      max_tokens: 512
+      timeout_seconds: 30
+    fallback:
+      provider: "openrouter"
+      model_id: "google/gemma-2-9b-it:free"
+      temperature: 0.0
+      max_tokens: 512
+      timeout_seconds: 30
+
+  planner:
+    primary:
+      provider: "openrouter"
+      model_id: "meta-llama/llama-3.3-70b-instruct:free"
+      temperature: 0.0
+      max_tokens: 512
+      timeout_seconds: 20
+
+  sufficiency:
+    primary:
+      provider: "openrouter"
+      model_id: "meta-llama/llama-3.3-70b-instruct:free"
+      temperature: 0.0
+      max_tokens: 256
+      timeout_seconds: 20
+    fallback:
+      provider: "openrouter"
+      model_id: "mistralai/mistral-7b-instruct:free"
+      temperature: 0.0
+      max_tokens: 256
+      timeout_seconds: 20
+
+local_models:
+  embedder:
+    model_name: "BAAI/bge-small-en-v1.5"
+    dimensions: 384
+    device: "cpu"
+    batch_size: 32
+
+  reranker:
+    model_name: "cross-encoder/ms-marco-MiniLM-L-6-v2"
+    device: "cpu"
+    batch_size: 16
+    max_length: 512
+

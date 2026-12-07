@@ -1,0 +1,31 @@
+server:
+  host: "0.0.0.0"
+  port: 8000
+  reload: false
+
+database:
+  url: "postgresql+psycopg://postgres:postgres@localhost:5432/reposage"
+  pool_size: 10
+  max_overflow: 20
+
+retrieval:
+  dense_top_k: 50
+  sparse_top_k: 50
+  rrf_k: 60
+  rerank_candidates: 30
+  final_top_k: 5
+  sufficiency_threshold: 0.65
+
+router:
+  cache_enabled: true
+  cache_backend: "postgres"
+  max_retries: 3
+  timeout_seconds: 30.0
+
+security:
+  writes_enabled: false
+  agent_enabled: true
+  max_agent_steps: 8
+  max_retrieval_calls: 4
+  default_tenant: "community"
+

@@ -1,0 +1,28 @@
+# Retrieval pipeline configurations
+dense:
+  top_k: 50
+  distance_metric: "cosine"
+
+sparse:
+  top_k: 50
+  ts_config: "english"
+  normalization_rank: 32
+
+fusion:
+  algorithm: "rrf"
+  rrf_k: 60
+  candidate_limit: 30
+
+rerank:
+  enabled: true
+  top_n: 5
+  score_threshold: -5.0
+
+sufficiency:
+  score_threshold: 0.65
+  llm_verification: true
+  min_chunks_required: 1
+
+acl:
+  enforce_in_sql: true
+

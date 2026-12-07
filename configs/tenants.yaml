@@ -1,0 +1,31 @@
+# Simulated tenant and access control specifications (ADR-007, ADR-012)
+tenants:
+  community:
+    id: "tenant-comm-001"
+    name: "Community Tenant"
+    default_role: "community"
+    roles:
+      community:
+        allowed_acl_levels:
+          - "public"
+
+  maintainer:
+    id: "tenant-maint-001"
+    name: "Maintainer Tenant"
+    default_role: "maintainer"
+    roles:
+      maintainer:
+        allowed_acl_levels:
+          - "public"
+          - "maintainer"
+      admin:
+        allowed_acl_levels:
+          - "public"
+          - "maintainer"
+
+acl_levels:
+  - name: "public"
+    description: "Public documentation, GitHub issues, and GitHub discussions."
+  - name: "maintainer"
+    description: "Internal maintainer triage notes, draft comments, and confidential tickets."
+

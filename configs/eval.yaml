@@ -1,0 +1,67 @@
+# Evaluation harness & ablation configurations A-E (HARNESS.md)
+ablation_configs:
+  A:
+    description: "Naive baseline: dense vector search only"
+    dense: true
+    sparse: false
+    rerank: false
+    sufficiency_check: false
+    injection_defenses: false
+
+  B:
+    description: "Hybrid retrieval: dense + BM25 with Reciprocal Rank Fusion"
+    dense: true
+    sparse: true
+    rerank: false
+    sufficiency_check: false
+    injection_defenses: false
+
+  C:
+    description: "Hybrid retrieval + cross-encoder reranking"
+    dense: true
+    sparse: true
+    rerank: true
+    sufficiency_check: false
+    injection_defenses: false
+
+  D:
+    description: "Hybrid retrieval + rerank + evidence-sufficiency refusal"
+    dense: true
+    sparse: true
+    rerank: true
+    sufficiency_check: true
+    injection_defenses: false
+
+  E:
+    description: "Full system: hybrid + rerank + sufficiency refusal + injection defenses"
+    dense: true
+    sparse: true
+    rerank: true
+    sufficiency_check: true
+    injection_defenses: true
+
+statistics:
+  bootstrap_resamples: 1000
+  confidence_level: 0.95
+  random_seed: 42
+
+splits:
+  dev_ratio: 0.30
+  test_ratio: 0.70
+
+metrics:
+  deterministic:
+    - "recall_at_5"
+    - "recall_at_10"
+    - "mrr"
+    - "citation_precision"
+    - "citation_validity"
+    - "refusal_accuracy"
+    - "tool_selection_accuracy"
+    - "tenant_leak_count"
+    - "latency_p95_ms"
+    - "tokens_per_query"
+  judge_based:
+    - "faithfulness"
+    - "answer_correctness"
+

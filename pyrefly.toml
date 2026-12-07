@@ -1,0 +1,12 @@
+[interpreter]
+path = ".venv/Scripts/python.exe"
+version = "3.12"
+
+[project]
+name = "reposage"
+root = "."
+
+[dependencies]
+manager = "uv"
+manifest = "pyproject.toml"
+

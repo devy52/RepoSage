@@ -1,0 +1,115 @@
+name: RepoSage CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python-lint-and-architecture:
+    name: Lint, Typecheck & Import Boundaries
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies (CPU PyTorch + dev tools)
+        run: |
+          python -m pip install --upgrade pip
+          pip install --index-url https://download.pytorch.org/whl/cpu torch
+          pip install -e ".[dev]"
+
+      - name: Ruff lint
+        run: ruff check .
+
+      - name: Ruff format check
+        run: ruff format --check .
+
+      - name: Pyright static type check
+        run: pyright
+
+      - name: Architectural import boundary check
+        env:
+          PYTHONPATH: .
+        run: python scripts/check_imports.py
+
+  python-tests-and-security:
+    name: Unit, Security & API E2E Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies (CPU PyTorch + dev tools)
+        run: |
+          python -m pip install --upgrade pip
+          pip install --index-url https://download.pytorch.org/whl/cpu torch
+          pip install -e ".[dev]"
+
+      - name: Run unit, security, and API E2E suites
+        run: pytest tests/unit tests/security tests/e2e
+
+  eval-smoke-gate:
+    name: Cached Eval & Security Smoke Gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies (CPU PyTorch)
+        run: |
+          python -m pip install --upgrade pip
+          pip install --index-url https://download.pytorch.org/whl/cpu torch
+          pip install -e .
+
+      - name: Run offline PR eval smoke gate
+        env:
+          PYTHONPATH: .
+        run: python scripts/ci_eval_smoke.py --output evals/reports/ci_smoke.md
+
+      - name: Upload smoke evaluation report
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-eval-smoke-report
+          path: evals/reports/ci_smoke.md
+
+  web-build:
+    name: Next.js Production Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build Next.js UI
+        run: npm run build

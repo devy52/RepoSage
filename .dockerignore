@@ -1,0 +1,19 @@
+# Environments & caches
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.pyright/
+
+# Frontend build artifacts & deps
+web/node_modules/
+web/.next/
+
+# Secrets & local data
+.env
+.env.*
+!.env.example
+.git/
+data/
