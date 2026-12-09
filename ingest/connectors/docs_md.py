@@ -13,13 +13,27 @@ Architecture Fit:
 import hashlib
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
-from ingest.chunkers.markdown import MarkdownChunk, MarkdownChunker
+from ingest.chunkers.markdown import MarkdownChunker
 
 # Pinned default commit SHA for FastAPI documentation reproducibility
 DEFAULT_FASTAPI_COMMIT: str = "0.115.6"
 DOCS_BASE_URL: str = "https://fastapi.tiangolo.com"
+
+
+class ChunkProtocol(Protocol):
+    """Structural interface shared by MarkdownChunk and CodeChunk."""
+
+    content: str
+    chunk_index: int
+    char_count: int
+    metadata: dict[str, Any]
+
+    @property
+    def heading_path(self) -> str:
+        """Section or symbol path displayed in chunk provenance."""
+        ...
 
 
 @dataclass
@@ -33,7 +47,7 @@ class DocumentPayload:
     acl_level: str
     raw_content: str
     meta: dict[str, Any] = field(default_factory=dict)
-    chunks: list[MarkdownChunk] = field(default_factory=list)
+    chunks: list[Any] = field(default_factory=list)
 
 
 def compute_sha256(content: str) -> str:
@@ -48,11 +62,13 @@ class DocsMarkdownConnector:
         self,
         docs_dir: Path | str | None = None,
         commit_sha: str = DEFAULT_FASTAPI_COMMIT,
+        acl_level: str = "public",
         chunker: MarkdownChunker | None = None,
     ) -> None:
-        """Initialize the docs connector with directory path and pinned commit."""
+        """Initialize the docs connector with directory path, pinned commit, and ACL level."""
         self.docs_dir = Path(docs_dir) if docs_dir else None
         self.commit_sha = commit_sha
+        self.acl_level = acl_level
         self.chunker = chunker or MarkdownChunker()
 
     def parse_file(self, file_path: Path, relative_to: Path | None = None) -> DocumentPayload:
@@ -84,10 +100,11 @@ class DocsMarkdownConnector:
             url=doc_url,
             path=rel_path,
             content_hash=content_hash,
-            acl_level="public",
+            acl_level=self.acl_level,
             raw_content=content,
             meta={
                 "commit_sha": self.commit_sha,
+                "file_path": rel_path,
                 "file_name": file_path.name,
                 "chunk_count": len(chunks),
             },

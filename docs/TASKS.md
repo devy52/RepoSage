@@ -5,8 +5,8 @@
 # RepoSage — TASKS
 
 ## Current state / Next step
-- **Current state:** Core Phases 0–4 and Phase 5 (`T5.2`–`T5.5` + Postgres schema/FTS checks) completed, verified (139 tests, ruff/pyright/import checks clean, Next.js build clean), and initializing Git repository on `main`.
-- **Next step:** Optional `T5.1` remaining container builds (once host Docker Hub CA trust is configured), optional `T5.6` hosting, or optional Phase 6 QLoRA fine-tune (`T6.1`–`T6.3`).
+- **Current state:** Core Phases 0–5 complete and CI green on `main`; `.gitignore` hardened for secret patterns (`keys.txt`, `*keys*.txt`, `secrets.json`, `credentials.json`, `*.secret`, `*.token`); AST-based Python code chunker (`ingest/chunkers/python_ast.py`) and connector (`ingest/connectors/python_code.py`) built and unified into `ingest/cli.py`; live Postgres+pgvector knowledge base populated from pinned FastAPI `0.115.6` docs (`141` docs, `1,653` chunks) and source code (`42` files, `653` AST chunks) with `2,306` 384-d `BAAI/bge-small-en-v1.5` embeddings (`issues_ingested: false`, `discussions_ingested: false`).
+- **Next step:** Wire live Postgres retrieval (`DenseRetriever` + `SparseRetriever` + RRF) into `api/deps.py` for end-to-end docs+code queries, and defer GitHub issues/discussions ingestion until the docs+code path is verified in the app.
 
 Legend: `[ ]` todo · `[x]` done. Each phase ends with an exit criterion; do not start the next phase until it is met.
 

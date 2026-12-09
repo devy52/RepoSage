@@ -39,6 +39,12 @@ data/
 !.env.example
 *.pem
 *.key
+keys.txt
+*keys*.txt
+secrets.json
+credentials.json
+*.secret
+*.token
 
 # IDE & Editor
 .vscode/

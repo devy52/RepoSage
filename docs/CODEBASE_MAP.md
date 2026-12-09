@@ -23,8 +23,8 @@ reposage/
 │   ├── migrations/          # SQL migrations
 │   └── repositories/        # data-access functions
 ├── ingest/
-│   ├── connectors/          # docs_md.py, github_issues.py, github_discussions.py
-│   ├── chunkers/            # markdown.py, issue_thread.py
+│   ├── connectors/          # docs_md.py, python_code.py, github_issues.py, github_discussions.py
+│   ├── chunkers/            # markdown.py, python_ast.py, issue_thread.py
 │   ├── embed.py             # local embedder client
 │   └── cli.py               # `reposage-ingest`
 ├── retrieval/
