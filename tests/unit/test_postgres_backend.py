@@ -107,16 +107,41 @@ def test_build_postgres_pipeline_wires_dense_sparse_and_reranker() -> None:
 
 
 def test_default_offline_answer_supports_uuid_source_blocks() -> None:
-    """Fallback answerer parses arbitrary `<source id="...">` blocks and refuses empty."""
-    uuid_prompt = (
+    """Fallback answerer synthesizes clean Markdown across docs and code blocks."""
+    multi_prompt = (
+        '<source id="8edc9906-c90c-41b3-89a8-b63e04c7fa7d">\n'
+        'Heading: Dependencies > What is "Dependency Injection"\n'
+        '# Dependencies > What is "Dependency Injection"\n\n'
+        "Dependency Injection means path operation functions declare dependencies cleanly. "
+        "FastAPI resolves and injects those dependencies before running the route.\n"
+        "</source>"
         '<source id="4f2d1b2c-1234-4abc-9def-0123456789ab">\n'
-        "Heading: fastapi/routing.py > APIRoute\n"
-        "APIRoute resolves dependencies via solve_dependencies.\n"
-        "</source>\n\nQuestion: How does APIRoute resolve dependencies?"
+        "Heading: Release Notes &gt; 0.62.0 &gt; Features\n"
+        "For example:\n```python\napp = FastAPI()\n```\n"
+        "Supports app-level dependencies cleanly.\n"
+        "</source>\n\nQuestion: How does Depends work?"
     )
-    answered = _default_offline_answer("", uuid_prompt)
+    answered = _default_offline_answer("", multi_prompt)
+    assert "### Dependencies" in answered
+    assert "[8edc9906-c90c-41b3-89a8-b63e04c7fa7d]" in answered
+    assert "### Additional Context" in answered
+    assert "Release Notes > 0.62.0 > Features" in answered
+    assert "&gt;" not in answered
+    assert "```" not in answered.split("### Additional Context", 1)[1]
     assert "[4f2d1b2c-1234-4abc-9def-0123456789ab]" in answered
-    assert "solve_dependencies" in answered
+
+    code_primary_prompt = (
+        '<source id="code-uuid-1">\n'
+        "Heading: fastapi/param_functions.py > Depends\n"
+        "# File: fastapi/param_functions.py | Symbol: "
+        "fastapi/param_functions.py > Depends (L1-L3)\n"
+        "def Depends(dependency=None, *, use_cache: bool = True):\n"
+        "    return params.Depends(dependency=dependency, use_cache=use_cache)\n"
+        "</source>"
+    )
+    code_answer = _default_offline_answer("", code_primary_prompt)
+    assert "```python" in code_answer
+    assert "[code-uuid-1]" in code_answer
 
     refused = _default_offline_answer("", "Question: What is X?\n\nAnswer with citations:")
     assert "do not have sufficient information" in refused

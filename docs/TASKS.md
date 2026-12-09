@@ -5,8 +5,8 @@
 # RepoSage — TASKS
 
 ## Current state / Next step
-- **Current state:** Core Phases 0–5 complete; Postgres+pgvector knowledge base populated (`141` FastAPI docs / `1,653` chunks + `42` Python files / `653` AST chunks = `2,306` 384-d chunks, `issues_ingested: false`, `discussions_ingested: false`); live `SessionScopedDenseRetriever` + `SessionScopedSparseRetriever` + RRF (`retrieval/postgres_backend.py`) wired into `api/deps.py` (`auto_backend=postgres` verified end-to-end via `POST /v1/ask` returning cited `doc` and `code_doc` answers).
-- **Next step:** Run the local API + Next.js web stack against live Postgres for interactive UI testing when ready, then add GitHub issues and Discussions ingestion after confirming the docs+code path in the UI.
+- **Current state:** Core Phases 0–5 complete; Postgres+pgvector knowledge base populated (`141` FastAPI docs / `1,653` chunks + `42` Python files / `653` AST chunks = `2,306` 384-d chunks, `issues_ingested: false`, `discussions_ingested: false`); live Postgres retrieval (`retrieval/postgres_backend.py`) wired into `api/deps.py`; fallback Markdown synthesis (`api/deps.py`) and `web/components/AnswerCard.tsx` upgraded with formatted Markdown, syntax-styled code blocks, clickable `[1]`/`[2]`/`[3]` citation pills, interactive `Sources` cards strip, and `CitationDrawer` integration verified on live `http://localhost:3000/`.
+- **Next step:** Configure `.env` with `OPENROUTER_API_KEY` / `NVIDIA_API_KEY` if full generative LLM synthesis is desired over deterministic offline Markdown synthesis, and ingest GitHub issues/Discussions when ready.
 
 Legend: `[ ]` todo · `[x]` done. Each phase ends with an exit criterion; do not start the next phase until it is met.
 

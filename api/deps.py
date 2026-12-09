@@ -17,6 +17,7 @@ Architecture Fit:
     (never `sqlalchemy` or `db.models` directly per `CODEBASE_MAP.md`).
 """
 
+import html
 import os
 import re
 import time
@@ -199,25 +200,148 @@ class _OfflineBM25SearchBackend:
         ]
 
 
-DEFAULT_FALLBACK_SNIPPET_CHARS: int = 400
+DEFAULT_PRIMARY_SNIPPET_CHARS: int = 650
+DEFAULT_SECONDARY_SNIPPET_CHARS: int = 240
+DEFAULT_MAX_SYNTHESIS_SOURCES: int = 3
+DEFAULT_MAX_CODE_LINES: int = 14
 _SOURCE_BLOCK_PATTERN = re.compile(r'<source id="([^"]+)">(.*?)</source>', re.DOTALL)
+_CODE_HEADER_PATTERN = re.compile(r"^#\s*File:\s*([^|]+)\|\s*Symbol:\s*(.+)$")
+
+
+def _clean_sentence_trim(text: str, max_chars: int) -> str:
+    """Trim prose cleanly at paragraph/sentence/word boundaries without mid-word ellipses."""
+    normalized = text.strip()
+    if len(normalized) <= max_chars:
+        return normalized
+
+    window = normalized[:max_chars]
+    # Prefer ending on a completed sentence boundary if enough content stays intact.
+    sentence_breaks = [
+        idx
+        for pat in (". ", ".\n", "! ", "? ")
+        if (idx := window.rfind(pat)) >= int(max_chars * 0.45)
+    ]
+    if sentence_breaks:
+        return window[: max(sentence_breaks) + 1].rstrip()
+
+    word_break = window.rfind(" ")
+    if word_break >= int(max_chars * 0.5):
+        return f"{window[:word_break].rstrip()}..."
+    return f"{window.rstrip()}..."
+
+
+def _format_source_block(
+    chunk_id: str,
+    raw_body: str,
+    *,
+    is_primary: bool,
+) -> tuple[str, str]:
+    """Parse one `<source>` block into `(heading, formatted_markdown)`."""
+    lines = [line.rstrip() for line in raw_body.strip().splitlines()]
+    heading = ""
+    if lines and lines[0].startswith("Heading:"):
+        heading = html.unescape(lines[0].removeprefix("Heading:").strip())
+        lines = lines[1:]
+
+    while lines and not lines[0].strip():
+        lines.pop(0)
+
+    # Detect AST-chunked Python source files (`# File: ... | Symbol: ...`)
+    if lines and (code_hdr := _CODE_HEADER_PATTERN.match(lines[0].strip())):
+        file_label = code_hdr.group(1).strip()
+        symbol_label = code_hdr.group(2).strip()
+        code_lines = lines[1:]
+        clipped_lines = code_lines[:DEFAULT_MAX_CODE_LINES]
+        suffix = "\n# ..." if len(code_lines) > DEFAULT_MAX_CODE_LINES else ""
+        code_body = "\n".join(clipped_lines).strip()
+        label = heading or symbol_label
+        if is_primary:
+            return (
+                label,
+                f"From `{file_label}` (`{label}`) [{chunk_id}]:\n\n"
+                f"```python\n{code_body}{suffix}\n```",
+            )
+        first_sig = next((ln.strip() for ln in code_lines if ln.strip()), label)
+        return label, f"`{label}` (`{file_label}`): `{first_sig}` [{chunk_id}]"
+
+    # Strip duplicated leading Markdown heading when it repeats the chunk heading breadcrumb.
+    if lines and lines[0].lstrip().startswith("#"):
+        lines = lines[1:]
+        while lines and not lines[0].strip():
+            lines.pop(0)
+
+    raw_text = "\n".join(lines).strip()
+    if not raw_text:
+        return heading, ""
+
+    # Preserve fenced code blocks intact inside primary Markdown chunks.
+    if is_primary and "```" in raw_text:
+        fence_idx = raw_text.find("```")
+        close_idx = raw_text.find("```", fence_idx + 3)
+        prose_before = _clean_sentence_trim(raw_text[:fence_idx], DEFAULT_PRIMARY_SNIPPET_CHARS)
+        if close_idx != -1 and close_idx + 3 <= DEFAULT_PRIMARY_SNIPPET_CHARS + 500:
+            code_fence = raw_text[fence_idx : close_idx + 3].strip()
+            intro = f"### {heading}\n\n" if heading else ""
+            if prose_before:
+                return heading, f"{intro}{prose_before} [{chunk_id}]\n\n{code_fence}"
+            return heading, f"{intro}Reference example [{chunk_id}]:\n\n{code_fence}"
+
+    max_len = DEFAULT_PRIMARY_SNIPPET_CHARS if is_primary else DEFAULT_SECONDARY_SNIPPET_CHARS
+    # Strip multi-line code fences and flatten whitespace for clean secondary summary bullets.
+    if not is_primary:
+        without_fences = re.sub(r"```[\s\S]*?(?:```|$)", " ", raw_text)
+        raw_text = " ".join(part.strip() for part in without_fences.splitlines() if part.strip())
+        if not raw_text:
+            raw_text = "See code example in cited source."
+
+    trimmed = _clean_sentence_trim(raw_text, max_len)
+    if not is_primary:
+        trimmed = trimmed.replace("`", "")
+    if is_primary:
+        title_prefix = f"### {heading}\n\n" if heading else ""
+        return heading, f"{title_prefix}{trimmed} [{chunk_id}]"
+
+    label_prefix = f"**{heading}:** " if heading else ""
+    return heading, f"{label_prefix}{trimmed} [{chunk_id}]"
 
 
 def _default_offline_answer(system_prompt: str, user_prompt: str) -> str:
-    """Deterministic grounded answer helper when running API without live LLM credentials."""
+    """Deterministic grounded Markdown synthesizer when running without live LLM credentials."""
     del system_prompt
-    match = _SOURCE_BLOCK_PATTERN.search(user_prompt)
-    if match:
+    matches = list(_SOURCE_BLOCK_PATTERN.finditer(user_prompt))
+    if not matches:
+        return "I do not have sufficient information in the retrieved sources to answer."
+
+    sections: list[str] = []
+    seen_ids: set[str] = set()
+    secondary_bullets: list[str] = []
+
+    for match in matches:
         chunk_id = match.group(1).strip()
-        body_lines = match.group(2).strip().splitlines()
-        if body_lines and body_lines[0].startswith("Heading:"):
-            body_lines = body_lines[1:]
-        snippet = " ".join(line.strip() for line in body_lines if line.strip())
-        if len(snippet) > DEFAULT_FALLBACK_SNIPPET_CHARS:
-            snippet = f"{snippet[: DEFAULT_FALLBACK_SNIPPET_CHARS - 3].rstrip()}..."
-        if snippet:
-            return f"Based on FastAPI sources [{chunk_id}]: {snippet}"
-    return "I do not have sufficient information in the retrieved sources to answer."
+        if not chunk_id or chunk_id in seen_ids:
+            continue
+        seen_ids.add(chunk_id)
+
+        is_primary = len(seen_ids) == 1
+        _heading, formatted = _format_source_block(chunk_id, match.group(2), is_primary=is_primary)
+        if not formatted:
+            continue
+
+        if is_primary:
+            sections.append(formatted)
+        else:
+            secondary_bullets.append(f"- {formatted}")
+
+        if len(seen_ids) >= DEFAULT_MAX_SYNTHESIS_SOURCES:
+            break
+
+    if not sections:
+        return "I do not have sufficient information in the retrieved sources to answer."
+
+    if secondary_bullets:
+        sections.append("### Additional Context\n\n" + "\n".join(secondary_bullets))
+
+    return "\n\n".join(sections)
 
 
 @dataclass
