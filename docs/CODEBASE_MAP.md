@@ -33,7 +33,8 @@ reposage/
 │   ├── fusion.py            # RRF
 │   ├── rerank.py
 │   ├── acl.py               # allowed levels -> SQL filter
-│   └── pipeline.py          # config A..E assembly
+│   ├── pipeline.py          # config A..E assembly
+│   └── postgres_backend.py  # session-scoped pgvector/FTS API wrapper
 ├── router/
 │   ├── router.py            # role-based call(), fallback, retry
 │   ├── providers/           # openrouter.py, nvidia.py

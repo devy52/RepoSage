@@ -18,6 +18,7 @@ Architecture Fit:
 """
 
 import os
+import re
 import time
 from collections import defaultdict, deque
 from dataclasses import dataclass, field
@@ -36,6 +37,7 @@ from api.schemas import DraftResponse
 from retrieval.acl import RetrievalFilter
 from retrieval.dense import RetrievedChunk
 from retrieval.pipeline import RetrievalPipeline
+from retrieval.postgres_backend import build_postgres_pipeline, postgres_has_indexed_chunks
 from retrieval.rerank import CrossEncoderReranker
 from retrieval.sparse import InMemoryBM25Retriever
 from security.audit import AuditLogger
@@ -197,12 +199,24 @@ class _OfflineBM25SearchBackend:
         ]
 
 
+DEFAULT_FALLBACK_SNIPPET_CHARS: int = 400
+_SOURCE_BLOCK_PATTERN = re.compile(r'<source id="([^"]+)">(.*?)</source>', re.DOTALL)
+
+
 def _default_offline_answer(system_prompt: str, user_prompt: str) -> str:
     """Deterministic grounded answer helper when running API without live LLM credentials."""
     del system_prompt
-    for chunk in _default_offline_corpus():
-        if f'id="{chunk.chunk_id}"' in user_prompt:
-            return f"Based on FastAPI documentation [{chunk.chunk_id}]: {chunk.content}"
+    match = _SOURCE_BLOCK_PATTERN.search(user_prompt)
+    if match:
+        chunk_id = match.group(1).strip()
+        body_lines = match.group(2).strip().splitlines()
+        if body_lines and body_lines[0].startswith("Heading:"):
+            body_lines = body_lines[1:]
+        snippet = " ".join(line.strip() for line in body_lines if line.strip())
+        if len(snippet) > DEFAULT_FALLBACK_SNIPPET_CHARS:
+            snippet = f"{snippet[: DEFAULT_FALLBACK_SNIPPET_CHARS - 3].rstrip()}..."
+        if snippet:
+            return f"Based on FastAPI sources [{chunk_id}]: {snippet}"
     return "I do not have sufficient information in the retrieved sources to answer."
 
 
@@ -221,6 +235,20 @@ class AppServices:
     sandbox_repo: str = DEFAULT_SANDBOX_REPO
     eval_report_path: Path = DEFAULT_EVAL_REPORT_PATH
     agent_enabled_override: bool | None = None
+    retrieval_backend: str = "offline"
+
+
+def _resolve_retrieval_mode(explicit_backend: str | None) -> str:
+    """Resolve retrieval backend mode (`auto`, `postgres`, or `offline`)."""
+    raw = explicit_backend or os.getenv("REPOSAGE_RETRIEVAL_BACKEND")
+    if raw is None or not raw.strip():
+        return "offline" if os.getenv("PYTEST_CURRENT_TEST") else "auto"
+    mode = raw.strip().lower()
+    if mode not in {"auto", "postgres", "offline"}:
+        raise ValueError(
+            f"Unsupported retrieval backend '{raw}'. Expected 'auto', 'postgres', or 'offline'."
+        )
+    return mode
 
 
 def build_default_services(
@@ -235,8 +263,9 @@ def build_default_services(
     agent_enabled: bool | None = None,
     rate_limit_rpm: int = DEFAULT_RATE_LIMIT_RPM,
     eval_report_path: Path | str = DEFAULT_EVAL_REPORT_PATH,
+    retrieval_backend: str | None = None,
 ) -> AppServices:
-    """Build default offline-safe or caller-injected `AppServices` for FastAPI."""
+    """Build Postgres-backed or offline-safe `AppServices` for FastAPI."""
     resolved_tracer = tracer or TraceRecorder(auto_init_langfuse=False)
     resolved_audit = audit_logger or AuditLogger()
     resolved_store = approval_store or InMemoryApprovalStore()
@@ -245,18 +274,31 @@ def build_default_services(
         or os.getenv("GITHUB_SANDBOX_REPO", DEFAULT_SANDBOX_REPO).strip()
         or DEFAULT_SANDBOX_REPO
     )
+    requested_mode = _resolve_retrieval_mode(retrieval_backend)
+    active_backend = "custom"
 
     if orchestrator is None:
-        corpus = _default_offline_corpus()
-        backend = _OfflineBM25SearchBackend(corpus)
-        reranker = CrossEncoderReranker(
-            scorer_fn=lambda _q, docs: [max(0.7, 0.92 - 0.05 * idx) for idx, _ in enumerate(docs)]
+        use_postgres = requested_mode == "postgres" or (
+            requested_mode == "auto" and postgres_has_indexed_chunks()
         )
-        pipeline = RetrievalPipeline(
-            dense_retriever=backend,
-            sparse_retriever=backend,
-            reranker=reranker,
-        )
+        if use_postgres:
+            pipeline = build_postgres_pipeline()
+            active_backend = "postgres"
+        else:
+            corpus = _default_offline_corpus()
+            backend = _OfflineBM25SearchBackend(corpus)
+            reranker = CrossEncoderReranker(
+                scorer_fn=lambda _q, docs: [
+                    max(0.7, 0.92 - 0.05 * idx) for idx, _ in enumerate(docs)
+                ]
+            )
+            pipeline = RetrievalPipeline(
+                dense_retriever=backend,
+                sparse_retriever=backend,
+                reranker=reranker,
+            )
+            active_backend = "offline"
+
         resolved_orchestrator = Orchestrator(
             pipeline=pipeline,
             responder=Responder(generator_fn=_default_offline_answer),
@@ -283,6 +325,7 @@ def build_default_services(
         sandbox_repo=resolved_repo,
         eval_report_path=Path(eval_report_path),
         agent_enabled_override=agent_enabled,
+        retrieval_backend=active_backend,
     )
 
 

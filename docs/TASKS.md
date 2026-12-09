@@ -5,8 +5,8 @@
 # RepoSage — TASKS
 
 ## Current state / Next step
-- **Current state:** Core Phases 0–5 complete and CI green on `main`; `.gitignore` hardened for secret patterns (`keys.txt`, `*keys*.txt`, `secrets.json`, `credentials.json`, `*.secret`, `*.token`); AST-based Python code chunker (`ingest/chunkers/python_ast.py`) and connector (`ingest/connectors/python_code.py`) built and unified into `ingest/cli.py`; live Postgres+pgvector knowledge base populated from pinned FastAPI `0.115.6` docs (`141` docs, `1,653` chunks) and source code (`42` files, `653` AST chunks) with `2,306` 384-d `BAAI/bge-small-en-v1.5` embeddings (`issues_ingested: false`, `discussions_ingested: false`).
-- **Next step:** Wire live Postgres retrieval (`DenseRetriever` + `SparseRetriever` + RRF) into `api/deps.py` for end-to-end docs+code queries, and defer GitHub issues/discussions ingestion until the docs+code path is verified in the app.
+- **Current state:** Core Phases 0–5 complete; Postgres+pgvector knowledge base populated (`141` FastAPI docs / `1,653` chunks + `42` Python files / `653` AST chunks = `2,306` 384-d chunks, `issues_ingested: false`, `discussions_ingested: false`); live `SessionScopedDenseRetriever` + `SessionScopedSparseRetriever` + RRF (`retrieval/postgres_backend.py`) wired into `api/deps.py` (`auto_backend=postgres` verified end-to-end via `POST /v1/ask` returning cited `doc` and `code_doc` answers).
+- **Next step:** Run the local API + Next.js web stack against live Postgres for interactive UI testing when ready, then add GitHub issues and Discussions ingestion after confirming the docs+code path in the UI.
 
 Legend: `[ ]` todo · `[x]` done. Each phase ends with an exit criterion; do not start the next phase until it is met.
 
