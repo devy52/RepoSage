@@ -12,6 +12,10 @@ A cited-RAG + bounded-agent support copilot over the **FastAPI** open-source rep
 
 ## Demo Walkthrough
 
+![RepoSage Copilot Chat — grounded answer with inline citations and ACL badge](docs/assets/reposage-chat.png)
+
+![RepoSage Evaluation & Security Dashboard — 0 cross-tenant leaks, 0.000 ASR, dry-run disclosure](docs/assets/reposage-eval.png)
+
 Interactive UI routes implemented in [`web/`](web/):
 
 1. **Copilot Chat (`/`)** — Switch between `Community` (`ACL: Public only`) and `Maintainer` (`ACL: Public + Maintainer`), ask a FastAPI question or test a refusal/injection prompt, inspect interactive `[n]` citations in the slide-over `CitationDrawer`, and submit thumbs feedback. Switching tenants clears client state and prevents cross-tenant leakage.
