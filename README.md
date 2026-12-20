@@ -12,6 +12,8 @@ A cited-RAG + bounded-agent support copilot over the **FastAPI** open-source rep
 
 ## Demo Walkthrough
 
+![RepoSage animated walkthrough — grounded citations, 5-span trace inspector, /eval security dashboard, and bootstrap CI chart](docs/assets/reposage-demo.gif)
+
 ![RepoSage Copilot Chat — grounded answer with inline citations and ACL badge](docs/assets/reposage-chat.png)
 
 ![RepoSage Evaluation & Security Dashboard — 0 cross-tenant leaks, 0.000 ASR, dry-run disclosure](docs/assets/reposage-eval.png)
