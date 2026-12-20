@@ -18,8 +18,9 @@ import yaml
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
-# Default fallback database URL
+# Default fallback database URL and fast-fail TCP connection timeout
 DEFAULT_DATABASE_URL = "postgresql+psycopg://postgres:postgres@localhost:5432/reposage"
+DEFAULT_DB_CONNECT_TIMEOUT_SECONDS: int = 2
 
 
 def get_database_url() -> str:
@@ -42,11 +43,17 @@ def get_database_url() -> str:
 
 # Synchronous engine for migrations, CLI scripts, and synchronous repositories
 DATABASE_URL: str = get_database_url()
+_CONNECT_ARGS: dict[str, Any] = (
+    {"connect_timeout": DEFAULT_DB_CONNECT_TIMEOUT_SECONDS}
+    if DATABASE_URL.startswith("postgresql")
+    else {}
+)
 engine = create_engine(
     DATABASE_URL,
     pool_size=10,
     max_overflow=20,
     pool_pre_ping=True,
+    connect_args=_CONNECT_ARGS,
     echo=False,
 )
 

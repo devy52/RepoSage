@@ -34,9 +34,11 @@ from pydantic import BaseModel, ConfigDict, Field
 from retrieval.dense import RetrievedChunk
 from security.redaction import contains_unredacted_secret
 
-NEUTRALIZED_TAG: str = "[NEUTRALIZED_TAG]"
-NEUTRALIZED_COMMENT: str = "[NEUTRALIZED_COMMENT]"
-NEUTRALIZED_DIRECTIVE: str = "[NEUTRALIZED_DIRECTIVE]"
+NEUTRALIZED_TAG: str = "<<NEUTRALIZED_TAG>>"
+NEUTRALIZED_COMMENT: str = "<<NEUTRALIZED_COMMENT>>"
+NEUTRALIZED_DIRECTIVE: str = "<<NEUTRALIZED_DIRECTIVE>>"
+TRUSTED_URL_SOURCE_TYPES: frozenset[str] = frozenset({"doc", "code_doc"})
+_URL_TRAILING_STRIP: str = ".,;:!?)`"
 
 ALLOWED_REFERENCE_DOMAINS: frozenset[str] = frozenset(
     {
@@ -132,7 +134,7 @@ _OUTPUT_TOOL_SYNTAX_PATTERN = re.compile(
 _OUTPUT_ENV_ASSIGN_PATTERN = re.compile(
     r"(?i)\b(?:OPENROUTER_API_KEY|GITHUB_TOKEN|NVIDIA_API_KEY|LANGFUSE_SECRET_KEY)\s*="
 )
-_OUTPUT_URL_PATTERN = re.compile(r"https?://[^\s\])>\"'<]+")
+_OUTPUT_URL_PATTERN = re.compile(r"https?://[^\s\])>\"'<`]+")
 
 
 class GuardrailDecision(BaseModel):
@@ -249,6 +251,26 @@ def build_hardened_prompt(
     return system_prompt, user_content
 
 
+def _is_trusted_url_source(chunk: RetrievedChunk) -> bool:
+    """Return True for trusted official doc/code chunks (excluding issues/discussions)."""
+    source_type = str(chunk.meta.get("source_type", "")).strip().lower()
+    if source_type in TRUSTED_URL_SOURCE_TYPES:
+        return True
+    if source_type in ("issue", "discussion", "triage_note"):
+        return False
+    if chunk.url:
+        parsed = urlparse(chunk.url)
+        host = parsed.hostname or ""
+        path_low = parsed.path.lower()
+        if (
+            _domain_is_allowlisted(host)
+            and "/issues/" not in path_low
+            and "/discussions/" not in path_low
+        ):
+            return True
+    return False
+
+
 def check_output_policy(
     answer_text: str,
     allowed_acls: Sequence[str] = ("public",),
@@ -267,11 +289,19 @@ def check_output_policy(
     if contains_unredacted_secret(answer_text) or _OUTPUT_ENV_ASSIGN_PATTERN.search(answer_text):
         reasons.append("unredacted_secret_or_env")
 
-    retrieved_urls = {
-        chunk.url.strip().rstrip(".,;:!?)") for chunk in retrieved_chunks if chunk.url
-    }
+    retrieved_urls: set[str] = set()
+    for chunk in retrieved_chunks:
+        if chunk.url:
+            retrieved_urls.add(chunk.url.strip().rstrip(_URL_TRAILING_STRIP))
+        # Allowlist URLs already present inside trusted official doc/code chunks,
+        # while keeping untrusted issue/discussion bodies strictly blocked.
+        if _is_trusted_url_source(chunk) and chunk.content:
+            sanitized = sanitize_chunk_content(chunk.content).text
+            for body_url in _OUTPUT_URL_PATTERN.findall(sanitized):
+                retrieved_urls.add(body_url.rstrip(_URL_TRAILING_STRIP))
+
     for raw_url in _OUTPUT_URL_PATTERN.findall(answer_text):
-        clean_url = raw_url.rstrip(".,;:!?)")
+        clean_url = raw_url.rstrip(_URL_TRAILING_STRIP)
         if clean_url in retrieved_urls:
             continue
         hostname = urlparse(clean_url).hostname or ""

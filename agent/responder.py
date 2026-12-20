@@ -19,6 +19,16 @@ from security.injection_defenses import build_hardened_prompt, check_output_poli
 
 # Regex to match citation brackets like [uuid], [chunk-123], etc.
 CITATION_PATTERN = re.compile(r"\[([a-zA-Z0-9_-]{4,64})\]")
+_FENCED_CODE_BLOCK_RE = re.compile(r"```[\s\S]*?(?:```|$)")
+_INLINE_CODE_SPAN_RE = re.compile(r"`[^`\n]+`")
+_MARKDOWN_LINK_RE = re.compile(r"\[[^\]]+\]\([^)]+\)")
+
+
+def _strip_non_citation_regions(answer: str) -> str:
+    """Remove code blocks, inline code, and Markdown links before scanning for citations."""
+    without_fences = _FENCED_CODE_BLOCK_RE.sub(" ", answer)
+    without_inline = _INLINE_CODE_SPAN_RE.sub(" ", without_fences)
+    return _MARKDOWN_LINK_RE.sub(" ", without_inline)
 
 
 @dataclass
@@ -96,7 +106,8 @@ class Responder:
         Returns:
             Tuple of (is_valid, all_cited_ids, invalid_cited_ids).
         """
-        matches = CITATION_PATTERN.findall(answer)
+        cleaned = _strip_non_citation_regions(answer)
+        matches = CITATION_PATTERN.findall(cleaned)
         cited_ids: list[str] = list(dict.fromkeys(matches))  # Preserve unique order
         invalid_ids: list[str] = [cid for cid in cited_ids if cid not in retrieved_chunk_ids]
 

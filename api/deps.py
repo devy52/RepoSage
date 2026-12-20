@@ -20,6 +20,7 @@ Architecture Fit:
 import html
 import os
 import re
+import sys
 import time
 from collections import defaultdict, deque
 from dataclasses import dataclass, field
@@ -38,7 +39,11 @@ from api.schemas import DraftResponse
 from retrieval.acl import RetrievalFilter
 from retrieval.dense import RetrievedChunk
 from retrieval.pipeline import RetrievalPipeline
-from retrieval.postgres_backend import build_postgres_pipeline, postgres_has_indexed_chunks
+from retrieval.postgres_backend import (
+    build_postgres_pipeline,
+    postgres_has_indexed_chunks,
+    score_lexical_relevance,
+)
 from retrieval.rerank import CrossEncoderReranker
 from retrieval.sparse import InMemoryBM25Retriever
 from security.audit import AuditLogger
@@ -366,7 +371,8 @@ def _resolve_retrieval_mode(explicit_backend: str | None) -> str:
     """Resolve retrieval backend mode (`auto`, `postgres`, or `offline`)."""
     raw = explicit_backend or os.getenv("REPOSAGE_RETRIEVAL_BACKEND")
     if raw is None or not raw.strip():
-        return "offline" if os.getenv("PYTEST_CURRENT_TEST") else "auto"
+        in_pytest = bool(os.getenv("PYTEST_CURRENT_TEST") or "pytest" in sys.modules)
+        return "offline" if in_pytest else "auto"
     mode = raw.strip().lower()
     if mode not in {"auto", "postgres", "offline"}:
         raise ValueError(
@@ -411,11 +417,7 @@ def build_default_services(
         else:
             corpus = _default_offline_corpus()
             backend = _OfflineBM25SearchBackend(corpus)
-            reranker = CrossEncoderReranker(
-                scorer_fn=lambda _q, docs: [
-                    max(0.7, 0.92 - 0.05 * idx) for idx, _ in enumerate(docs)
-                ]
-            )
+            reranker = CrossEncoderReranker(scorer_fn=score_lexical_relevance)
             pipeline = RetrievalPipeline(
                 dense_retriever=backend,
                 sparse_retriever=backend,

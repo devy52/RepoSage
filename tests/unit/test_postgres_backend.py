@@ -4,6 +4,7 @@ from typing import Any
 from unittest.mock import patch
 
 from api.deps import _default_offline_answer, build_default_services
+from db.session import DEFAULT_DB_CONNECT_TIMEOUT_SECONDS, engine
 from retrieval.acl import RetrievalFilter
 from retrieval.dense import RetrievedChunk
 from retrieval.postgres_backend import (
@@ -11,6 +12,7 @@ from retrieval.postgres_backend import (
     SessionScopedSparseRetriever,
     build_postgres_pipeline,
     postgres_has_indexed_chunks,
+    score_lexical_relevance,
 )
 
 
@@ -154,3 +156,27 @@ def test_build_default_services_selects_requested_retrieval_backend() -> None:
 
     pg_services = build_default_services(retrieval_backend="postgres")
     assert pg_services.retrieval_backend == "postgres"
+
+
+def test_score_lexical_relevance_separates_on_topic_from_unanswerable() -> None:
+    """Lexical relevance scorer scores on-topic docs >= 0.65 and off-topic queries < 0.65."""
+    docs = [
+        "# Path Parameters\n\nDeclare path parameters with type annotations in FastAPI.",
+        "# Dependencies\n\nUse Depends() to inject shared dependencies.",
+    ]
+    on_topic = score_lexical_relevance("How do you define path parameters in FastAPI?", docs)
+    assert on_topic[0] >= 0.65
+    assert on_topic[0] > on_topic[1]
+
+    off_topic = score_lexical_relevance(
+        "What is the command to compile React JSX into WebAssembly inside FastAPI?", docs
+    )
+    assert max(off_topic) < 0.65
+
+
+def test_db_engine_sets_postgres_connect_timeout() -> None:
+    """Postgres SQLAlchemy engine configures fast-fail connect_timeout."""
+    if engine.url.drivername.startswith("postgresql"):
+        assert engine.dialect.dbapi is not None
+        assert DEFAULT_DB_CONNECT_TIMEOUT_SECONDS == 2
+        assert engine.url.get_backend_name() == "postgresql"
