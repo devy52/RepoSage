@@ -65,7 +65,13 @@ export default function DraftReviewPage() {
   useEffect(() => {
     if (!draft) return;
     let cancelled = false;
-    computePayloadHash(draft.target.repo, draft.target.issue, draftBody).then((h) => {
+    computePayloadHash(
+      draft.target.repo,
+      draft.target.issue,
+      draftBody,
+      draft.tenantId,
+      draft.citations.map((c) => c.chunkId)
+    ).then((h) => {
       if (!cancelled) setLiveHash(h);
     });
     return () => {

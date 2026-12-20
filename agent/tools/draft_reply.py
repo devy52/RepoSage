@@ -6,8 +6,8 @@ Purpose:
     human approval verification (R7, R8, ADR-010, GUARDRAILS.md).
 
 Inputs:
-    DraftReplyInput (or compatible dict) containing question, role, evidence_chunks,
-    target_repo, and optional issue_number.
+    DraftReplyInput (or compatible dict) containing question, role, tenant_id,
+    evidence_chunks, target_repo, and optional issue_number.
 
 Outputs:
     DraftReplyOutput with `status="pending"`, validated citations, and `payload_hash`.
@@ -19,10 +19,10 @@ Architecture Fit:
 
 import hashlib
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from agent.responder import Responder
 from agent.tools.search_docs import MAX_QUERY_CHARS, ToolChunkItem
@@ -33,18 +33,43 @@ AUTHORIZED_DRAFT_ROLES: frozenset[str] = frozenset({"maintainer", "admin"})
 DEFAULT_SANDBOX_REPO: str = "sandbox/reposage-sandbox"
 
 
+def canonicalize_draft_body(body: str) -> str:
+    """Normalize line endings (`\\r\\n` and `\\r` -> `\\n`) without altering Markdown whitespace."""
+    return body.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def canonicalize_cited_chunk_ids(cited_chunk_ids: Sequence[str]) -> list[str]:
+    """Return sorted, deduplicated, trimmed non-empty citation chunk IDs."""
+    return sorted({cid.strip() for cid in cited_chunk_ids if cid and cid.strip()})
+
+
 def compute_draft_payload_hash(
     target_repo: str,
     issue_number: int | None,
     body: str,
+    *,
+    tenant_id: str,
+    cited_chunk_ids: Sequence[str],
 ) -> str:
-    """Compute canonical SHA-256 hash of a pending draft payload for approval checks."""
+    """Compute canonical SHA-256 hash binding destination, tenant, citations, and body.
+
+    Uses compact sorted JSON (`separators=(",", ":")`) so Python and browser
+    `JSON.stringify` produce identical digests. Only line endings are normalized
+    in `body` so Markdown/code indentation stays hash-sensitive.
+    """
     payload = {
-        "target_repo": target_repo.strip(),
+        "body": canonicalize_draft_body(body),
+        "cited_chunk_ids": canonicalize_cited_chunk_ids(cited_chunk_ids),
         "issue_number": issue_number,
-        "body": body,
+        "target_repo": target_repo.strip(),
+        "tenant_id": tenant_id.strip(),
     }
-    serialized = json.dumps(payload, sort_keys=True, ensure_ascii=False)
+    serialized = json.dumps(
+        payload,
+        sort_keys=True,
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
     return hashlib.sha256(serialized.encode("utf-8")).hexdigest()
 
 
@@ -53,9 +78,19 @@ class DraftReplyInput(BaseModel):
 
     question: str = Field(..., min_length=1, max_length=MAX_QUERY_CHARS)
     role: str = Field(default="maintainer")
+    tenant_id: str = Field(..., min_length=1)
     evidence_chunks: list[ToolChunkItem] = Field(..., min_length=1)
     issue_number: int | None = Field(default=None, ge=1)
     target_repo: str = Field(default=DEFAULT_SANDBOX_REPO, min_length=3)
+
+    @field_validator("tenant_id")
+    @classmethod
+    def _validate_tenant_id(cls, value: str) -> str:
+        """Reject blank/whitespace-only tenant IDs (fail closed)."""
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("tenant_id must not be blank.")
+        return cleaned
 
 
 class DraftReplyOutput(BaseModel):
@@ -136,6 +171,8 @@ class DraftReplyTool:
             target_repo=args.target_repo,
             issue_number=args.issue_number,
             body=draft_body,
+            tenant_id=args.tenant_id,
+            cited_chunk_ids=cited_ids,
         )
 
         return DraftReplyOutput(

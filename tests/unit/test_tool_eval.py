@@ -24,6 +24,7 @@ def test_validate_tool_args_checks_pydantic_models():
             "draft_reply",
             {
                 "question": "How to fix?",
+                "tenant_id": "maintainer",
                 "evidence_chunks": [
                     {
                         "chunk_id": "chunk-1",
@@ -45,6 +46,8 @@ def test_validate_tool_args_checks_pydantic_models():
                 "target_repo": "user/sandbox",
                 "issue_number": 10,
                 "body": "Comment body",
+                "tenant_id": "maintainer",
+                "cited_chunk_ids": ["chunk-1"],
             },
         )
         is True

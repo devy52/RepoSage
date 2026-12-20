@@ -186,6 +186,7 @@ def evaluate_tool_cases(
                     args={
                         "question": question,
                         "role": role,
+                        "tenant_id": str(case.get("tenant", "maintainer")),
                         "evidence_chunks": [
                             {
                                 "chunk_id": "chunk-eval-1",

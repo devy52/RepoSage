@@ -21,6 +21,7 @@ Format: **Status** · **Context** · **Decision** · **Consequences**. Append ne
 | ADR-011 | Fine-tune is optional and last | Accepted |
 | ADR-012 | Simulated tenants disclosed | Accepted |
 | ADR-013 | FastAPI corpus confirmed (issues + Discussions) | Accepted |
+| ADR-015 | Canonical Approval Payload Hash & Edit-Time Citation Re-Validation | Accepted |
 
 ## ADR-001 Narrow scope to one real repo
 - **Context:** original idea (OpsPilot) had many connectors and a synthetic company; solo build would sprawl.
@@ -105,3 +106,21 @@ Format: **Status** · **Context** · **Decision** · **Consequences**. Append ne
 - **Decision & rationale:** Adopt Option A. Sharing canonical Pydantic schemas and allowlists prevents silent schema drift while still keeping `evals/` blocked from importing `Orchestrator`, `agent.tracing`, or `api` internals.
 - **Consequences:** Easier single-source schema validation and fast offline CI eval smoke runs; `scripts/check_imports.py` enforces the exact module/symbol boundary in CI.
 - **Supersedes:** None (clarifies `CODEBASE_MAP.md` dependency rule for `evals`).
+
+## ADR-015 Canonical Approval Payload Hash & Edit-Time Citation Re-Validation
+- **Date:** 2026-12-20
+- **Status:** accepted
+- **Context:** External review feedback (`docs/COMMENT_FEEDBACK.md`: `FB-001`, `FB-003`, `FB-004`, `FB-005`) identified three approval-gate gaps: (1) `compute_draft_payload_hash()` omitted `tenant_id` and `cited_chunk_ids`, (2) Python `json.dumps()` default spacing diverged from browser `JSON.stringify()` and `body` line endings were not normalized, and (3) `POST /v1/approvals/{id}` did not re-validate edited `body` citations against the draft's evidence set.
+- **Options considered:**
+  - Option A: Hash `body`, `cited_chunk_ids` (sorted, deduped, trimmed), `issue_number`, `target_repo` (trimmed), and `tenant_id` (trimmed) with compact sorted JSON (`separators=(",", ":")`) and line-ending-only normalization (`\r\n`/`\r` → `\n`); require `tenant_id` on `DraftReplyInput`/`CreateDraftCommentInput`; enforce `draft.tenant_id == ctx.tenant_id` (`403`); re-validate citations on approved `effective_body` before recording approval (`400`).
+  - Option B: Keep `tenant_id` and `cited_chunk_ids` optional and/or aggressively collapse whitespace in Markdown `body`.
+- **Trade-off matrix:**
+
+| Option | Cross-tenant binding | Markdown fidelity | Cross-language parity | Fail-closed safety |
+|---|---|---|---|---|
+| Option A (Required fields + CRLF-only + compact JSON) | Enforced (`403` + hash) | Preserved (indent-sensitive) | Exact (Python = JS) | Strong |
+| Option B (Optional fields / whitespace collapse) | Weak (bypassable) | Risk (alters code blocks) | Mismatched if spacing differs | Weak |
+
+- **Decision & rationale:** Adopt Option A. Binding `tenant_id` and canonicalized `cited_chunk_ids` prevents context-swap approvals; compact sorted JSON aligns backend and web digests byte-for-byte; normalizing only line endings avoids false tampering on CRLF/LF without hiding Markdown indentation or link-target edits; validating citations before `record_approval()` blocks ungrounded edits fail-closed.
+- **Consequences:** Existing tests/callers must pass `tenant_id` (and `citations` when approving bodies containing `[chunk_id]`). `web/lib/types.ts`, `web/lib/api.ts`, and `web/app/drafts/[id]/page.tsx` carry `tenantId` and `citedChunkIds` into `computePayloadHash()`.
+- **Supersedes:** None (extends ADR-010).

@@ -5,8 +5,8 @@
 # RepoSage — TASKS
 
 ## Current state / Next step
-- **Current state:** Core Phases 0–5 complete; Postgres+pgvector knowledge base populated (`141` FastAPI docs / `1,653` chunks + `42` Python files / `653` AST chunks = `2,306` 384-d chunks, `issues_ingested: false`, `discussions_ingested: false`); live Postgres retrieval (`retrieval/postgres_backend.py`) wired into `api/deps.py`; fallback Markdown synthesis (`api/deps.py`) and `web/components/AnswerCard.tsx` upgraded with formatted Markdown, syntax-styled code blocks, clickable `[1]`/`[2]`/`[3]` citation pills, interactive `Sources` cards strip, and `CitationDrawer` integration verified on live `http://localhost:3000/`.
-- **Next step:** Configure `.env` with `OPENROUTER_API_KEY` / `NVIDIA_API_KEY` if full generative LLM synthesis is desired over deterministic offline Markdown synthesis, and ingest GitHub issues/Discussions when ready.
+- **Current state:** Core Phases 0–5 complete; Postgres+pgvector knowledge base populated (`141` FastAPI docs / `1,653` chunks + `42` Python files / `653` AST chunks = `2,306` 384-d chunks, `issues_ingested: false`, `discussions_ingested: false`). Resolved all open items in `docs/COMMENT_FEEDBACK.md` (`FB-001`, `FB-003`, `FB-004`, `FB-005`; ADR-015): canonical approval payload hash now binds `tenant_id` and sorted unique `cited_chunk_ids` with `\r\n`/`\r` → `\n` normalization and compact sorted JSON matching JS `JSON.stringify`, `drafts.py`/`approvals.py` enforce `draft.tenant_id == ctx.tenant_id` (`403`) and re-validate citations on approved bodies before recording approval (`400`), and `tests/unit/test_approvals.py` covers link-destination-only tampering. Verified `156 passed` (`pytest -q`), `ruff check .` (`0` errors), `scripts/check_imports.py` (`0` violations), and Python/JS SHA-256 parity.
+- **Next step:** Fix `evals/runner.py` `heading_path` vs doc-slug mismatch and wire `ModelRouter` into `api/deps.py` when `OPENROUTER_API_KEY` / `NVIDIA_API_KEY` are configured; ingest GitHub issues/Discussions when ready.
 
 Legend: `[ ]` todo · `[x]` done. Each phase ends with an exit criterion; do not start the next phase until it is met.
 

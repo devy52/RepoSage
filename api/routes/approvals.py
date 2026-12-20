@@ -4,6 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
+from agent.responder import Responder
 from agent.tools.create_draft_comment import (
     ApprovalRequiredError,
     CreateDraftCommentInput,
@@ -11,13 +12,18 @@ from agent.tools.create_draft_comment import (
     SandboxScopeError,
     WritesDisabledError,
 )
-from agent.tools.draft_reply import compute_draft_payload_hash
+from agent.tools.draft_reply import (
+    canonicalize_cited_chunk_ids,
+    canonicalize_draft_body,
+    compute_draft_payload_hash,
+)
 from api.deps import AppServices, get_services, require_maintainer_context
 from api.schemas import ApprovalDecisionRequest, DraftResponse
 from security.audit import AUDIT_ACTION_APPROVAL_DECISION, AUDIT_ACTION_EXTERNAL_WRITE
 from security.tenancy import TenantContext
 
 router = APIRouter(prefix="/v1", tags=["approvals"])
+_CITATION_VALIDATOR = Responder()
 
 
 @router.post("/approvals/{draft_id}", response_model=DraftResponse)
@@ -35,23 +41,46 @@ def submit_approval(
             detail=f"Draft '{draft_id}' not found.",
         )
 
+    if draft.tenant_id != ctx.tenant_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Cross-tenant draft approval denied.",
+        )
+
     if draft.status != "pending":
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"Draft '{draft_id}' is already finalized with status '{draft.status}'.",
         )
 
-    effective_body = req.body if req.body is not None else draft.body
+    effective_body = canonicalize_draft_body(req.body if req.body is not None else draft.body)
+    cited_chunk_ids = canonicalize_cited_chunk_ids([c.chunk_id for c in draft.citations])
     expected_hash = compute_draft_payload_hash(
         draft.target.repo,
         draft.target.issue,
         effective_body,
+        tenant_id=draft.tenant_id,
+        cited_chunk_ids=cited_chunk_ids,
     )
     if req.payload_hash != expected_hash:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Payload hash mismatch; draft payload does not match approved hash.",
         )
+
+    if req.decision == "approved":
+        allowed_chunk_ids = {c.chunk_id for c in draft.citations}
+        is_valid, _cited_ids, invalid_ids = _CITATION_VALIDATOR.validate_citations(
+            effective_body,
+            allowed_chunk_ids,
+        )
+        if not is_valid:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    f"Approved draft body contains invalid citations not in evidence: {invalid_ids}"
+                ),
+            )
 
     services.approval_store.record_approval(
         tool_call_id=draft.id,
@@ -64,6 +93,8 @@ def submit_approval(
         AUDIT_ACTION_APPROVAL_DECISION,
         details={
             "draft_id": draft.id,
+            "tenant_id": draft.tenant_id,
+            "cited_chunk_ids": cited_chunk_ids,
             "decision": req.decision,
             "payload_hash": req.payload_hash,
         },
@@ -89,6 +120,8 @@ def submit_approval(
                 target_repo=draft.target.repo,
                 issue_number=issue_number,
                 body=effective_body,
+                tenant_id=draft.tenant_id,
+                cited_chunk_ids=cited_chunk_ids,
             )
         )
     except PayloadTamperedError as err:
@@ -115,6 +148,8 @@ def submit_approval(
         AUDIT_ACTION_EXTERNAL_WRITE,
         details={
             "draft_id": draft.id,
+            "tenant_id": draft.tenant_id,
+            "cited_chunk_ids": cited_chunk_ids,
             "target_repo": draft.target.repo,
             "issue_number": issue_number,
             "comment_url": output.comment_url,

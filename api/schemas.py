@@ -138,6 +138,11 @@ class DraftResponse(BaseModel):
     body: str
     citations: list[CitationSchema] = Field(default_factory=list)
     target: DraftTargetSchema
+    tenant_id: str = Field(
+        ...,
+        validation_alias=AliasChoices("tenant_id", "tenantId"),
+        serialization_alias="tenantId",
+    )
     payload_hash: str = Field(
         ...,
         validation_alias=AliasChoices("payload_hash", "payloadHash"),

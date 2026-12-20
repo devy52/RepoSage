@@ -11,15 +11,34 @@ const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 const DRAFTS_STORAGE_KEY = "reposage_drafts";
 const DEFAULT_SANDBOX_REPO = "sandbox/reposage-sandbox";
 
+function normalizeDraftBody(body: string): string {
+  // Normalize line endings only so Markdown/code indentation stays hash-sensitive.
+  return body.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+}
+
+function canonicalizeCitedChunkIds(citedChunkIds: string[]): string[] {
+  const unique = new Set<string>();
+  for (const cid of citedChunkIds) {
+    const trimmed = cid.trim();
+    if (trimmed) unique.add(trimmed);
+  }
+  return Array.from(unique).sort();
+}
+
 export async function computePayloadHash(
   repo: string,
   issue: number | undefined,
-  body: string
+  body: string,
+  tenantId: string,
+  citedChunkIds: string[]
 ): Promise<string> {
+  // Key order matches Python json.dumps(..., sort_keys=True, separators=(",", ":")).
   const canonical = JSON.stringify({
-    body,
+    body: normalizeDraftBody(body),
+    cited_chunk_ids: canonicalizeCitedChunkIds(citedChunkIds),
     issue_number: issue ?? null,
     target_repo: repo.trim(),
+    tenant_id: tenantId.trim(),
   });
 
   if (typeof window !== "undefined" && window.crypto?.subtle) {
@@ -184,7 +203,13 @@ export async function createDraft(
   }
 
   const body = `Thanks for opening this issue! Based on FastAPI's official documentation:\n\n${answerText}`;
-  const payloadHash = await computePayloadHash(DEFAULT_SANDBOX_REPO, issueNumber, body);
+  const payloadHash = await computePayloadHash(
+    DEFAULT_SANDBOX_REPO,
+    issueNumber,
+    body,
+    tenant,
+    citations.map((c) => c.chunkId)
+  );
   const draft: Draft = {
     id: "dr-" + Math.random().toString(36).substring(2, 9),
     status: "pending",
@@ -195,6 +220,7 @@ export async function createDraft(
       kind: "comment",
       issue: issueNumber,
     },
+    tenantId: tenant,
     payloadHash,
   };
   writeStoredDraft(draft);
@@ -224,24 +250,32 @@ export async function getDraft(
   if (id === "demo-1") {
     const demoBody =
       "Path parameters are declared with Python type annotations [1] and validated via response_model [2].";
-    const demoHash = await computePayloadHash(DEFAULT_SANDBOX_REPO, 1234, demoBody);
+    const demoCitations: Citation[] = [
+      {
+        n: 1,
+        chunkId: "chunk-path-params",
+        title: "Tutorial: Path Parameters",
+        url: "https://fastapi.tiangolo.com/tutorial/path-params/",
+        sourceType: "doc",
+        aclLevel: "public",
+        excerpt: "Declare path parameters using Python format string syntax.",
+        score: 0.94,
+      },
+    ];
+    const demoHash = await computePayloadHash(
+      DEFAULT_SANDBOX_REPO,
+      1234,
+      demoBody,
+      tenant,
+      demoCitations.map((c) => c.chunkId)
+    );
     const demo: Draft = {
       id: "demo-1",
       status: "pending",
       body: demoBody,
-      citations: [
-        {
-          n: 1,
-          chunkId: "chunk-path-params",
-          title: "Tutorial: Path Parameters",
-          url: "https://fastapi.tiangolo.com/tutorial/path-params/",
-          sourceType: "doc",
-          aclLevel: "public",
-          excerpt: "Declare path parameters using Python format string syntax.",
-          score: 0.94,
-        },
-      ],
+      citations: demoCitations,
       target: { repo: DEFAULT_SANDBOX_REPO, kind: "comment", issue: 1234 },
+      tenantId: tenant,
       payloadHash: demoHash,
     };
     writeStoredDraft(demo);
@@ -258,7 +292,9 @@ export async function saveDraftEdits(draft: Draft, newBody: string): Promise<Dra
   const updatedHash = await computePayloadHash(
     draft.target.repo,
     draft.target.issue,
-    newBody
+    newBody,
+    draft.tenantId,
+    draft.citations.map((c) => c.chunkId)
   );
   const updated: Draft = {
     ...draft,
@@ -309,6 +345,7 @@ export async function submitApprovalDecision(
     body,
     citations: existing?.citations || [],
     target: { repo, kind: "comment", issue },
+    tenantId: existing?.tenantId || tenant,
     payloadHash,
     resultUrl:
       decision === "approved"

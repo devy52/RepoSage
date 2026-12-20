@@ -129,6 +129,7 @@ def test_draft_reply_tool_requires_maintainer_validates_citations_and_hashes_pay
             {
                 "question": "Why does ORM return fail?",
                 "role": "community",
+                "tenant_id": "community",
                 "evidence_chunks": evidence,
             }
         )
@@ -137,6 +138,7 @@ def test_draft_reply_tool_requires_maintainer_validates_citations_and_hashes_pay
         {
             "question": "Why does ORM return fail?",
             "role": "maintainer",
+            "tenant_id": "maintainer",
             "evidence_chunks": evidence,
             "issue_number": 101,
             "target_repo": "sandbox/reposage-sandbox",
@@ -146,7 +148,13 @@ def test_draft_reply_tool_requires_maintainer_validates_citations_and_hashes_pay
     assert out.citations_valid is True
     assert out.cited_chunk_ids == ["chunk-1"]
     assert len(out.payload_hash) == 64
-    assert out.payload_hash == compute_draft_payload_hash("sandbox/reposage-sandbox", 101, out.body)
+    assert out.payload_hash == compute_draft_payload_hash(
+        "sandbox/reposage-sandbox",
+        101,
+        out.body,
+        tenant_id="maintainer",
+        cited_chunk_ids=["chunk-1"],
+    )
 
     spoof_tool = DraftReplyTool(generator_fn=lambda _s, _u: "Hallucinated citation [chunk-999].")
     with pytest.raises(ValueError, match="invalid citations"):
@@ -154,6 +162,7 @@ def test_draft_reply_tool_requires_maintainer_validates_citations_and_hashes_pay
             {
                 "question": "Why does ORM return fail?",
                 "role": "maintainer",
+                "tenant_id": "maintainer",
                 "evidence_chunks": evidence,
             }
         )

@@ -9,7 +9,7 @@ Purpose:
 
 Inputs:
     CreateDraftCommentInput (or dict) with tool_call_id, target_repo, issue_number,
-    and comment body.
+    comment body, tenant_id, and cited_chunk_ids.
 
 Outputs:
     CreateDraftCommentOutput containing comment_url, status, and payload_hash.
@@ -27,11 +27,14 @@ from datetime import UTC, datetime
 from typing import Any, Protocol
 
 import httpx
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
-from agent.tools.draft_reply import compute_draft_payload_hash
+from agent.tools.draft_reply import (
+    canonicalize_cited_chunk_ids,
+    compute_draft_payload_hash,
+)
 from db.models import Approval, AuditLog, ToolCall, User
 
 GITHUB_API_BASE_URL: str = "https://api.github.com"
@@ -222,6 +225,17 @@ class CreateDraftCommentInput(BaseModel):
     target_repo: str = Field(..., min_length=3)
     issue_number: int = Field(..., ge=1)
     body: str = Field(..., min_length=1, max_length=10000)
+    tenant_id: str = Field(..., min_length=1)
+    cited_chunk_ids: list[str] = Field(default_factory=list)
+
+    @field_validator("tenant_id")
+    @classmethod
+    def _validate_tenant_id(cls, value: str) -> str:
+        """Reject blank/whitespace-only tenant IDs (fail closed)."""
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("tenant_id must not be blank.")
+        return cleaned
 
 
 class CreateDraftCommentOutput(BaseModel):
@@ -331,23 +345,29 @@ class CreateDraftCommentTool:
                 f"Approver role '{approval.approver_role}' is not authorized for external writes."
             )
 
+        canonical_citations = canonicalize_cited_chunk_ids(args.cited_chunk_ids)
         current_hash = compute_draft_payload_hash(
             target_repo=args.target_repo,
             issue_number=args.issue_number,
             body=args.body,
+            tenant_id=args.tenant_id,
+            cited_chunk_ids=canonical_citations,
         )
         if current_hash != approval.approved_payload_hash:
             self.approval_store.record_audit(
                 "write_denied_payload_tampered",
                 {
                     "tool_call_id": args.tool_call_id,
+                    "tenant_id": args.tenant_id,
+                    "cited_chunk_ids": canonical_citations,
                     "expected_hash": approval.approved_payload_hash,
                     "actual_hash": current_hash,
                 },
                 user_id=approval.approved_by,
             )
             raise PayloadTamperedError(
-                "Payload hash mismatch: draft body or target changed after approval."
+                "Payload hash mismatch: draft body, target, tenant, or citations "
+                "changed after approval."
             )
 
         comment_url = self._post_github_comment(
@@ -360,6 +380,8 @@ class CreateDraftCommentTool:
             "create_draft_comment_executed",
             {
                 "tool_call_id": args.tool_call_id,
+                "tenant_id": args.tenant_id,
+                "cited_chunk_ids": canonical_citations,
                 "target_repo": args.target_repo.strip(),
                 "issue_number": args.issue_number,
                 "comment_url": comment_url,

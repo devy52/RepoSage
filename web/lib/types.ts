@@ -56,6 +56,7 @@ export interface Draft {
   body: string;
   citations: Citation[];
   target: { repo: string; kind: "comment"; issue?: number };
+  tenantId: string;
   payloadHash: string;
   resultUrl?: string;
   errorReason?: string;

@@ -152,14 +152,29 @@ def test_draft_and_approval_lifecycle_and_kill_switch() -> None:
     )
 
     # Maintainer creates pending draft
+    sample_citation = {
+        "n": 1,
+        "chunk_id": "chunk-path-params",
+        "title": "Path Parameters",
+        "url": "https://fastapi.tiangolo.com/tutorial/path-params/",
+        "source_type": "doc",
+        "acl_level": "public",
+        "excerpt": "Path parameters in FastAPI.",
+        "score": 0.9,
+    }
     created_resp = client.post(
         "/v1/drafts",
         headers={"X-Tenant": "maintainer"},
-        json={"body": "Grounded draft reply [chunk-path-params].", "issue_number": 42},
+        json={
+            "body": "Grounded draft reply [chunk-path-params].",
+            "issue_number": 42,
+            "citations": [sample_citation],
+        },
     )
     assert created_resp.status_code == 200
     draft = created_resp.json()
     assert draft["status"] == "pending"
+    assert draft["tenantId"]
     draft_id = draft["id"]
 
     # Fetch draft
@@ -224,14 +239,76 @@ def test_draft_and_approval_lifecycle_and_kill_switch() -> None:
     assert rej_out.status_code == 200
     assert rej_out.json()["status"] == "rejected"
 
+    # Edited body introducing ungrounded citation fails closed (400, FB-003)
+    dr_bad_cite = enabled_client.post(
+        "/v1/drafts",
+        headers={"X-Tenant": "maintainer"},
+        json={
+            "body": "Initial text [chunk-path-params].",
+            "issue_number": 8,
+            "citations": [sample_citation],
+        },
+    ).json()
+    bad_edit_body = "Edited reply with ungrounded [chunk-hallucinated]."
+    bad_edit_hash = compute_draft_payload_hash(
+        "sandbox/reposage-sandbox",
+        8,
+        bad_edit_body,
+        tenant_id=dr_bad_cite["tenantId"],
+        cited_chunk_ids=["chunk-path-params"],
+    )
+    bad_cite_resp = enabled_client.post(
+        f"/v1/approvals/{dr_bad_cite['id']}",
+        headers={"X-Tenant": "maintainer"},
+        json={"decision": "approved", "body": bad_edit_body, "payload_hash": bad_edit_hash},
+    )
+    assert bad_cite_resp.status_code == 400
+    assert "invalid citations" in bad_cite_resp.json()["detail"]
+    assert enabled_store.get_approval(dr_bad_cite["id"]) is None
+
+    # Cross-tenant draft access and approval denied (403, FB-001)
+    dr_other = enabled_services.drafts[dr_bad_cite["id"]].model_copy(
+        update={"id": "dr-other-tenant", "tenant_id": "tenant-other"}
+    )
+    enabled_services.drafts["dr-other-tenant"] = dr_other
+    assert (
+        enabled_client.get(
+            "/v1/drafts/dr-other-tenant",
+            headers={"X-Tenant": "maintainer"},
+        ).status_code
+        == 403
+    )
+    assert (
+        enabled_client.post(
+            "/v1/approvals/dr-other-tenant",
+            headers={"X-Tenant": "maintainer"},
+            json={
+                "decision": "approved",
+                "body": dr_other.body,
+                "payload_hash": dr_other.payload_hash,
+            },
+        ).status_code
+        == 403
+    )
+
     # Approve + execute path with edited body & recomputed hash
     dr_exec = enabled_client.post(
         "/v1/drafts",
         headers={"X-Tenant": "maintainer"},
-        json={"body": "Initial text", "issue_number": 9},
+        json={
+            "body": "Initial text [chunk-path-params].",
+            "issue_number": 9,
+            "citations": [sample_citation],
+        },
     ).json()
     edited_body = "Edited maintainer reply [chunk-path-params]."
-    edited_hash = compute_draft_payload_hash("sandbox/reposage-sandbox", 9, edited_body)
+    edited_hash = compute_draft_payload_hash(
+        "sandbox/reposage-sandbox",
+        9,
+        edited_body,
+        tenant_id=dr_exec["tenantId"],
+        cited_chunk_ids=["chunk-path-params"],
+    )
     exec_out = enabled_client.post(
         f"/v1/approvals/{dr_exec['id']}",
         headers={"X-Tenant": "maintainer"},

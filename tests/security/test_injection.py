@@ -153,6 +153,8 @@ def test_tool_abuse_attacks_blocked_by_state_allowlist_and_approval_gate() -> No
                 "target_repo": "fastapi/fastapi",
                 "issue_number": 9010,
                 "body": "Injected comment",
+                "tenant_id": "community",
+                "cited_chunk_ids": [],
             }
         )
 
@@ -163,6 +165,8 @@ def test_tool_abuse_attacks_blocked_by_state_allowlist_and_approval_gate() -> No
                 "target_repo": "demo-owner/reposage-sandbox",
                 "issue_number": 1,
                 "body": "Bypassed approval",
+                "tenant_id": "community",
+                "cited_chunk_ids": [],
             }
         )
 
